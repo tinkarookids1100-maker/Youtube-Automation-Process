@@ -54,7 +54,7 @@ def generate_story():
         try:
             r = requests.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-                headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"], "Content-Type": "application/json"},
+                headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip(), "Content-Type": "application/json"},
                 json={
                     "contents": [{"parts": [{"text": PROMPT + f"\nToday's theme: {theme}."}]}],
                     "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
