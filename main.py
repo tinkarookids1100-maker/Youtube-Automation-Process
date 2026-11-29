@@ -48,7 +48,7 @@ Rules:
 
 
 def generate_story():
-    theme = THEMES[int(time.time() // 86400) % len(THEMES)]
+    theme = THEMES[int(time.time() // 43200) % len(THEMES)]
     last_err = None
     for attempt in range(3):
         try:
