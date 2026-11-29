@@ -20,7 +20,9 @@ import requests
 W, H, FPS = 1080, 1920, 25
 OUT = Path("out")
 VOICE = os.getenv("TTS_VOICE", "hi-IN-SwaraNeural")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+# Tried in this order; a model that is unavailable (404) or out of free quota (429) is skipped.
+GEMINI_MODELS = [m for m in [os.getenv("GEMINI_MODEL", "").strip(), "gemini-3.8-flash",
+                             "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-2.5-flash"] if m]
 
 THEMES = [
     "sharing toys with friends", "saying sorry and thank you", "brushing teeth every day",
@@ -50,29 +52,36 @@ Rules:
 def generate_story():
     theme = THEMES[int(time.time() // 43200) % len(THEMES)]
     last_err = None
-    for attempt in range(3):
-        try:
-            r = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-                headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip(), "Content-Type": "application/json"},
-                json={
-                    "contents": [{"parts": [{"text": PROMPT + f"\nToday's theme: {theme}."}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
-                },
-                timeout=120,
-            )
-            r.raise_for_status()
-            text = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-            text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
-            story = json.loads(text)
-            scenes = story["scenes"][:5]
-            assert len(scenes) >= 3 and all("narration" in s and "image_prompt" in s for s in scenes)
-            story["scenes"] = scenes
-            return story
-        except Exception as e:  # retry on API errors or bad JSON
-            last_err = e
-            print(f"Story attempt {attempt + 1} failed: {e}")
-            time.sleep(10)
+    for model in GEMINI_MODELS:
+        for attempt in range(2):
+            try:
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip(),
+                             "Content-Type": "application/json"},
+                    json={
+                        "contents": [{"parts": [{"text": PROMPT + f"\nToday's theme: {theme}."}]}],
+                        "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
+                    },
+                    timeout=120,
+                )
+                if r.status_code in (404, 429):
+                    print(f"{model}: HTTP {r.status_code}, trying the next model")
+                    last_err = f"{model} HTTP {r.status_code}: {r.text[:200]}"
+                    break
+                r.raise_for_status()
+                text = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
+                story = json.loads(text)
+                scenes = story["scenes"][:5]
+                assert len(scenes) >= 3 and all("narration" in s and "image_prompt" in s for s in scenes)
+                story["scenes"] = scenes
+                print(f"Story written with {model}")
+                return story
+            except Exception as e:  # bad JSON or temporary API error: retry, then next model
+                last_err = f"{model}: {e}"
+                print(f"Story attempt failed ({last_err})")
+                time.sleep(10)
     raise RuntimeError(f"Could not generate story: {last_err}")
 
 
