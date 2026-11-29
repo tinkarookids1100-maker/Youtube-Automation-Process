@@ -1,0 +1,51 @@
+name: Daily Tinkaroo Short
+
+on:
+  schedule:
+    - cron: "30 2 * * *"   # 02:30 UTC = 08:00 IST
+  workflow_dispatch:
+    inputs:
+      skip_send:
+        description: "Only build the video, do not send it to Make"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+      - name: Make the Short
+        run: python main.py
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Keep the video file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: short-video
+          path: out/final.mp4
+          if-no-files-found: ignore
+      - name: Publish file and tell Make
+        if: ${{ inputs.skip_send != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL }}
+        run: |
+          TAG="short-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" out/final.mp4 --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "auto"
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/final.mp4"
+          jq -n --arg url "$URL" --slurpfile m out/meta.json \
+            '{video_url:$url, title:$m[0].title, description:$m[0].description}' \
+            | curl -sS --fail -X POST -H "Content-Type: application/json" -d @- "$MAKE_WEBHOOK_URL"
