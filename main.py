@@ -274,7 +274,11 @@ def main():
         print(f"Scene {i}: voice loudness {vol} dB")
         if vol is None or vol < -50:
             raise RuntimeError(f"Scene {i}: the voice file is silent or broken")
-        dur = audio_seconds(aud) + 0.6
+        words = len(sc["narration"].split())
+        spoken = audio_seconds(aud)
+        if spoken < 0.2 * words:
+            raise RuntimeError(f"Scene {i}: voice is only {spoken:.1f}s for {words} words, so it is not real speech")
+        dur = spoken + 0.6
         render_scene(img, aud, dur, clip, idx=i - 1)
         clips.append(clip)
         print(f"Scene {i} done ({dur:.1f}s)")
@@ -292,6 +296,8 @@ def main():
     print(f"Final video: {total:.1f}s, loudness {vol} dB")
     if vol is None or vol < -50:
         raise RuntimeError("The final video has no audible sound; not sending it")
+    if total < 20:
+        raise RuntimeError(f"The final video is only {total:.1f}s long; not sending it")
 
     title = f"{story['title']} | Tinkaroo Kids #Shorts"[:100]
     desc = ("Tinkaroo Kids पर बच्चों के लिए प्यारी हिंदी कहानी। सुरक्षित और मज़ेदार कंटेंट।\n"
